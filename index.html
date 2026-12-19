@@ -21,8 +21,18 @@ main{padding:16px 20px;display:grid;gap:15px}section{background:#202427;border:1
 .bad{color:#ffa7ad}#hint{overflow-wrap:anywhere}progress{width:100%;height:6px;accent-color:var(--mint)}
 [hidden],#connect:disabled,#stop:disabled{display:none!important}
 @media(max-width:760px){header,nav{padding:10px 12px}main{padding:12px;gap:12px}section{padding:12px}.meta{margin:0;width:100%}button,select,input:not([type=checkbox]){min-height:40px;font-size:16px}input[type=checkbox]{width:17px;height:17px}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.grid .wide{grid-column:1/-1}.line{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) 34px;align-items:end;gap:5px}.line label{display:grid;gap:2px;color:var(--muted)}.line input[type=number]{width:100%;padding:5px}.line small{display:none}.tiny{min-height:34px}#method{max-width:100%}.tools{gap:10px}pre{height:175px}.line button{padding:4px}}
+.tabs{margin:14px 0}#groups{align-items:end;margin-bottom:12px}#groups button{min-width:34px}
+.pads{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,365px),1fr));gap:12px}
+article{min-width:0;padding:14px;background:#181c1f;border:1px solid #394146;border-radius:7px;display:flex;flex-direction:column;gap:10px}
+h3{margin:0;color:var(--mint);font-size:16px}article strong{font-size:13px;margin-right:auto}article .row{border-top:1px solid #353a40;padding-top:10px;gap:5px}
+.midi,.keyrow{display:grid;grid-template-columns:1.5fr 1fr 1.15fr 1.15fr 32px;gap:5px;align-items:end}
+.keyrow{grid-template-columns:repeat(3,minmax(0,1fr))}
+.midi label,.keyrow label{display:grid;color:var(--muted);min-width:0;font-size:13px;gap:3px}
+.midi button{grid-column:5}.midi input[type=number],.midi select,.keyrow select{padding:5px 3px;width:100%}
+textarea{background:#262d31;color:#fff;font:14px monospace;padding:7px;width:100%;min-height:64px}
+@media(max-width:520px){.tabs{display:grid;grid-template-columns:1fr 1fr}.pads{grid-template-columns:minmax(0,1fr)}article{padding:9px}.midi{grid-template-columns:minmax(0,1.5fr) repeat(3,minmax(0,1fr)) 28px}.midi button{padding:2px}.midi select,.midi input[type=number]{font-size:15px}#groups button{padding:4px 8px}}
 </style>
-<header><h1>Chocolate Plus <span>Web Config</span> <small>v0.6</small></h1>
+<header><h1>Chocolate Plus <span>Web Config</span> <small>v0.7</small></h1>
 <div class="tools"><span id="status" role="status">Not connected</span>
 <button id="connect" class="primary">Connect pedal</button><button id="stop" disabled>Disconnect</button>
 <button id="demo">Simulated pedal</button>
@@ -48,8 +58,13 @@ main{padding:16px 20px;display:grid;gap:15px}section{background:#202427;border:1
 <label><input type="checkbox" id="pc">PC display</label>
 <label class="field" id="countBox">Max group count<select id="count"></select></label></div>
 <p id="description"></p></section>
-<section id="custom" hidden><h2>Custom control</h2><div id="switches" class="grid"></div></section>
-<section id="editor" hidden><h2>Advanced custom mode</h2><div class="grid"><label class="field">Bank<select id="bank"></select></label><label class="field">Switch<select id="key"></select></label><label class="field">Message set<select id="side"></select></label><label class="field">Slot<select id="slot"></select></label></div><div class="grid" id="fields"></div><p>Raw MIDI bytes · Type 0 = PC, 1 = CC · Channel 0–15</p></section>
+<section id="editor">
+<div class="row"><h2>踩釘設定 <small>Footswitch settings</small></h2><span id="viewNote" class="meta"></span></div>
+<div class="row tabs" id="panels"></div>
+<div class="row" id="groups"></div>
+<div class="pads" id="pads"></div>
+<p id="panelHint"></p>
+</section>
 <section><h2>Expression pedal (Interface) MIDI</h2><p>Up to 16 CC messages. Set the channel, controller and range for each message.</p>
 <div id="messages"></div><button class="tiny" id="add">+ add message</button></section>
 </div><section><div class="row"><h2>Log</h2><button id="clear" class="tiny">clear</button><button id="copy" class="tiny">copy</button><label><input type="checkbox" id="trace">show TX/RX bytes</label></div><pre id="log"></pre></section>
@@ -244,7 +259,7 @@ $('connect').onclick=async()=>{
  if(!navigator.bluetooth)throw Error('請使用支援 Web Bluetooth 的瀏覽器與 HTTPS');
  const opts=mode===1?{acceptAllDevices:true}:{filters:[{name:nameBLE}]};
  if(mode>=2)opts.optionalServices=[mode===2?0xae40:uuid('ae40')];
- log('v0.6 '+JSON.stringify(opts));
+ log('v0.7 '+JSON.stringify(opts));
  next(step);const d=await navigator.bluetooth.requestDevice(opts);
  if(d.name!==nameBLE)throw Error('請選 FootCtrlPlus');
  device=d;d.addEventListener('gattserverdisconnected',()=>{if(session===id)stop()},{once:true});
@@ -309,26 +324,133 @@ $('read').onclick=async()=>{
  }catch(e){if(id===session){stop();$('hint').textContent='未儲存不完整的讀取結果。請複製下方紀錄。';state('讀取失敗 @ '+bytes.length+' · '+error(e))}}
 };
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('log').textContent);log('已複製')}catch{log('請長按紀錄複製')}};
-for(const [id,items] of Object.entries({bank:Array.from({length:8},(_,i)=>'Bank '+(i+1)),key:[...'ABCD'].map(x=>'踩釘 '+x),side:['訊息 A','訊息 B'],slot:Array.from({length:16},(_,i)=>'#'+(i+1))})){
- items.forEach(x=>$(id).add(new Option(x)));$(id).onchange=render
+const views={2:'自訂控制',3:'進階 MIDI',10:'鍵盤快捷鍵',11:'混合模式'};
+const gestures=['單踩','交替切換','按下 / 放開','長踩','短踩 / 長踩'];
+const pairs={1:['第一組','第二組'],2:['按下','放開'],4:['短踩','長踩']};
+const keyNames=['無',...'ABCDEFGHIJKLMNOPQRSTUVWXYZ','↑','↓','←','→','Page Up','Page Down','Space','Enter','Esc','Delete','Caps Lock','Tab',...'0123456789','+','−',...Array.from({length:12},(_,i)=>'F'+(i+1))];
+const groupsAt={3:23640,10:23641,11:23645};
+let view=3,group=0;
+function node(tag,text='',css=''){
+ const el=document.createElement(tag);el.textContent=text;el.className=css;return el
 }
-function offset(){return 94+417*(4*$('bank').selectedIndex+$('key').selectedIndex)+80*$('side').selectedIndex+5*$('slot').selectedIndex}
-const inputs=['Enabled','Channel','Type','Data 1','Data 2'].map((title,i)=>{
- const l=document.createElement('label'),f=document.createElement('input');l.textContent=title;f.type='number';f.min=0;f.max=[1,15,4,127,127][i];
- f.onchange=()=>{if(f.value!==''&&f.validity.valid)edited[offset()+i]=Number(f.value);else alert('有效範圍 0–'+f.max);render()};
- l.append(f);$('fields').append(l);return f
-});
-function render(){
- inputs.forEach((f,i)=>f.value=edited[offset()+i]);
- displaySettings();
+function button(title,action,selected=false){
+ const el=node('button',title,selected?'primary':'');
+ el.onclick=action;return el
 }
+function choice(title,at,options,values=null,validate=null){
+ const box=node('label',title,'field'),s=node('select');
+ options.forEach((name,i)=>s.add(new Option(name,String(values?values[i]:i))));
+ const value=edited[at];
+ if(values?!values.includes(value):value>=options.length)s.add(new Option('原始值 '+value,String(value)));
+ s.value=String(value);
+ s.onchange=()=>{
+   const n=Number(s.value);
+   if(validate&&!validate(n)){s.value=String(edited[at]);return}
+   edited[at]=n;render()
+ };
+ box.append(s);return box
+}
+function shortcut(card,a){
+ const row=node('div','','keyrow');
+ for(let i=0;i<2;i++)row.append(choice('組合鍵 '+(i+1),a+i,['無','Ctrl','Shift','Alt','Cmd / Win'],[0,63,64,65,66],v=>{
+   if(v&&v===edited[a+1-i]){alert('請選不同組合鍵');return false}return true
+ }));
+ row.append(choice('按鍵',a+2,keyNames));card.append(row)
+}
+function midiList(card,base,side,title){
+ const first=base+1+80*side, heading=node('div','','row');
+ heading.append(node('strong',title));card.append(heading);
+ let free=-1,hasHex=false,used=0;
+ for(let i=0;i<16;i++){
+   const at=first+5*i;
+   if(!edited[at]){if(free<0)free=at;continue}
+   used++;
+   const type=edited[at+2],line=node('div','','midi');
+   line.append(choice('訊息 '+(i+1),at+2,['PC','CC','Note On','Note Off','SysEx']));
+   if(type===4)hasHex=true;
+   else{
+     line.append(field('Ch',at+1,1),field(['Program','CC','Note','Note'][type]||'Data 1',at+3));
+     if(type!==0)line.append(field(type===1?'Value':'Velocity',at+4))
+   }
+   const remove=button('×',()=>{edited[at]=0;render()});remove.title='刪除訊息 '+(i+1);
+   line.append(remove);card.append(line)
+ }
+ if(hasHex){
+   const at=base+161+side*128,box=node('label','SysEx · 此組共用，最多 127 bytes','field'),area=node('textarea');
+   area.value=hexBytes(edited.slice(at+1,at+1+Math.min(127,edited[at])));
+   area.onchange=()=>{
+     const raw=area.value.replace(/\s/g,'');
+     if(!/^(?:[\da-f]{2}){0,127}$/i.test(raw)){alert('請輸入成對的十六進位數字，最多 127 bytes');draw();return}
+     const data=(raw.match(/../g)||[]).map(s=>parseInt(s,16));
+     edited[at]=data.length;data.forEach((v,i)=>edited[at+1+i]=v);dirty()
+   };
+   box.append(area);card.append(box)
+ }
+ if(!used)card.append(node('small','尚無訊息'));
+ if(free>=0)for(const [i,name] of ['PC','CC','Note On','Note Off','SysEx'].entries()){
+   const add=button('+ '+name,()=>{
+     edited.splice(free,5,1,edited[2]&15,i,i===1?1:i===2||i===3?60:0,i===1?127:i===2?100:0);render()
+   });
+   add.className='tiny';heading.append(add)
+ }
+}
+function advanced(card,base){
+ card.append(choice('踩踏方式',base,gestures));
+ const names=pairs[edited[base]]||[edited[base]===3?'長踩':'單踩'];
+ names.forEach((name,i)=>midiList(card,base,i,name))
+}
+function switchBase(mode,g,k){
+ if(mode===3)return 93+417*(g*4+k);
+ if(mode===10)return 13437+3*(g*4+k);
+ if(mode===11)return 13509+422*(g*4+k);
+ return 3+k*2
+}
+function viewMode(mode){
+ view=views[mode]?mode:3;
+ const limit=view===3?8:6;
+ group=edited[groupsAt[view]]<limit?edited[groupsAt[view]]:0;
+}
+function draw(){
+ const tabs=$('panels'),groups=$('groups'),pads=$('pads');
+ tabs.textContent=groups.textContent=pads.textContent='';
+ for(const mode of [3,2,10,11])tabs.append(button(views[mode],()=>{viewMode(mode);draw()},view===mode));
+ const current=edited[0]===view;
+ $('viewNote').textContent=current?'目前模式 · '+modes[view]:'目前模式 · '+modes[edited[0]];
+ $('panelHint').textContent=current?'編輯群組不會切換踏板的啟用群組。':'正在預覽其他模式。切換分頁不會修改 Mode。';
+ if(!current)groups.append(button('套用模式 '+view,()=>{$('mode').selectedIndex=view;$('mode').onchange()}));
+ if(view!==2){
+   const ids=Array.from({length:view===3?8:6},(_,i)=>String(i+1));
+   groups.append(choice('踏板啟用群組',groupsAt[view],ids),node('small','編輯群組'));
+   ids.forEach((id,i)=>groups.append(button(id,()=>{group=i;draw()},group===i)))
+ }
+ for(let k=0;k<(view===2?5:4);k++){
+   const a=switchBase(view,group,k),card=node('article');
+   card.append(node('h3',k===4?'Expression pedal':'Switch '+('ABCD'[k])));
+   if(view===3)advanced(card,a);
+   if(view===10)shortcut(card,a);
+   if(view===2){
+     const commands=Array.from({length:128},(_,i)=>'CC '+i);
+     commands.push(...(k===4?['Program Change','Channel Pressure']:['Channel Pressure','Start','Stop','Continue','Active Sensing','Reset All Receivers']));
+     card.append(choice('Command',a+1,commands));
+     if(k<4)card.append(choice('按鍵行為',a,['Momentary','Toggle']))
+   }
+   if(view===11){
+     card.append(choice('控制類型',a,['MIDI','鍵盤','翻頁']));
+     if(edited[a]===0)advanced(card,a+5);
+     if(edited[a]===1)shortcut(card,a+2);
+     if(edited[a]===2)card.append(choice('動作',a+1,['↑','↓','←','→','Page Up','Page Down','上一首','下一首','音量 −','音量 +']))
+   }
+   pads.append(card)
+ }
+}
+function render(){displaySettings()}
 function openData(bytes,title){
  cancelAuto();liveSession=-1;
- original=bytes.slice();edited=bytes.slice();label=title;$('editor').hidden=false;$('source').textContent=title;
+ original=bytes.slice();edited=bytes.slice();label=title;$('editor').hidden=false;$('source').textContent=title;viewMode(edited[0]);
  render()
 }
 
-$('reset').onclick=()=>{if(replaceOK()){edited=original.slice();render()}};
+$('reset').onclick=()=>{if(replaceOK()){edited=original.slice();viewMode(edited[0]);render()}};
 function download(kind,bytes,sourceLabel=label){
  const a=document.createElement('a');a.download='FootCtrlPlus-'+kind+'-'+Date.now()+'.json';
  a.href=URL.createObjectURL(new Blob([JSON.stringify({format:'pedal-v1',kind,label:sourceLabel,bytes})],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
@@ -347,7 +469,7 @@ $('load').onchange=async e=>{
  if(b.format!=='pedal-v1'||!Array.isArray(b.bytes)||b.bytes.length!==N||b.bytes[0]>12||b.bytes[2]>16||!b.bytes.every(x=>Number.isInteger(x)&&x>=0&&x<=255))throw Error();
  if(busy)return;
  if(live()&&(raw||b.label===identity)&&confirm((raw?'FCP 無型號資訊，請確認來源是相容的 Chocolate Plus。':'')+'匯入為待寫入草稿？自動寫入會關閉。')){
-   cancelAuto();edited=b.bytes.slice();render();log('已匯入草稿，尚未寫入');return;
+   cancelAuto();edited=b.bytes.slice();viewMode(edited[0]);render();log('已匯入草稿，尚未寫入');return;
  }
  openData(b.bytes,'匯入 '+String(b.kind).slice(0,12)+' · '+String(b.label).slice(0,80))
  }catch{alert('備份格式或長度錯誤')}}
@@ -367,7 +489,7 @@ for(const [id,at] of Object.entries(flags)){
 function countOffset(){return ({0:23637,1:23638,3:23639})[edited[0]]}
 $('count').onchange=()=>{if(countOffset()!=null){edited[countOffset()]=$('count').selectedIndex;dirty()}};
 for(const [id,at] of Object.entries({mode:0,channel:2,trs:1})){
- $(id).onchange=()=>{edited[at]=$(id).selectedIndex;render()}
+ $(id).onchange=()=>{edited[at]=$(id).selectedIndex;if(id==='mode')viewMode(edited[0]);render()}
 }
 function dirty(){controls();schedule()}
 function field(text,at,delta=0){
@@ -384,21 +506,14 @@ function displaySettings(){
  const mode=edited[0];
  $('mode').selectedIndex=mode;$('channel').selectedIndex=edited[2];$('trs').selectedIndex=edited[1];
  for(const [id,at] of Object.entries(flags))$(id).checked=!!edited[at];
- $('description').textContent=descriptions[mode]||'此模式可調整一般設定，專屬按鍵配置保留原值。';
+ $('description').textContent=descriptions[mode]||'此模式使用內建操作。下方可預先編輯其他模式的踩釘。';
  $('countBox').hidden=countOffset()==null;
  if(countOffset()!=null){
    $('count').textContent='';
    for(let i=0;i<(mode===3?8:32);i++)$('count').add(new Option(String(mode===3?i+1:4*i+3)));
    $('count').selectedIndex=edited[countOffset()];
  }
- $('editor').hidden=mode!==3;$('custom').hidden=mode!==2;
- $('switches').textContent='';
- if(mode===2)for(let i=0;i<4;i++){
-   const row=document.createElement('div'),toggle=document.createElement('input'),l=document.createElement('label');
-   toggle.type='checkbox';toggle.checked=!!edited[3+2*i];
-   toggle.onchange=()=>{edited[3+2*i]=Number(toggle.checked);dirty()};
-   l.append(toggle,'Toggle');row.append(field('ABCD'[i]+' · CC',4+2*i),l);$('switches').append(row)
- }
+ draw();
  const list=$('messages');list.textContent='';let empty=-1,active=0;
  for(let i=0;i<16;i++){
    const at=13+i*5;
@@ -421,5 +536,5 @@ function preview(){
 }
 $('demo').onclick=()=>{if(replaceOK())preview()};
 preview();
-log('v0.6 · 模擬資料。連接後按 Read from pedal 載入實機設定。');
+log('v0.7 · 模擬資料。連接後按 Read from pedal 載入實機設定。');
 </script></html>
