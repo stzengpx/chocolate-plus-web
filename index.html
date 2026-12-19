@@ -1,37 +1,73 @@
 <!doctype html>
 <html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>踏板工作室 · Chocolate Plus</title>
+<title>Chocolate Plus Web Config</title>
 <style>
-*{box-sizing:border-box}body{background:#10171e;color:#f4f6fa;font:16px/1.6 system-ui;margin:0 auto;padding:28px 16px;max-width:720px}small,b{color:#69e1c4;letter-spacing:1px}h1,h2,p{margin:5px 0 13px}h1{font-size:30px}h2{font-size:19px}section{background:#19252f;padding:17px;border:1px solid #31414e;border-radius:18px;margin:15px 0}p,label{color:#bfd0df;font-size:14px}button,select,input{background:#263947;color:white;border:1px solid #425666;font:inherit;border-radius:11px;padding:10px;margin:4px 0;max-width:100%}button{cursor:pointer}button:disabled{opacity:.42}button.main{background:#71e5c9;color:#0a2624;font-weight:bold}pre{font:13px/1.65 monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:230px;overflow:auto;color:#a7dfed}progress{width:100%;accent-color:#71e5c9}a{color:#71e5c9}summary{cursor:pointer}.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:auto}label input{display:block;width:100%}#status{overflow-wrap:anywhere}
+:root{color-scheme:dark;--mint:#48d9b3;--muted:#a5b0ba;--edge:#32373c}
+*{box-sizing:border-box}body{margin:0;background:#15171a;color:#edf0f3;font:15px/1.4 "Segoe UI",system-ui,sans-serif}
+header,nav,.row,.tools,.line{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+header,nav{border-bottom:1px solid var(--edge);padding:11px 20px}header{justify-content:space-between;min-height:56px}nav{padding-block:9px}
+h1,h2,p{margin:0}h1{font-size:21px;font-weight:600}h1 span,.ok{color:var(--mint);font-weight:400}h2{font-size:17px;font-weight:600}
+small,p,.meta,.tools label,nav label{font-size:13px;color:var(--muted)}
+button,select,input:not([type=checkbox]){background:#2a2e33;border:1px solid #34393e;border-radius:5px;color:#eff3f6;padding:5px 10px;min-height:32px;font:inherit;max-width:100%}
+button,select,label{cursor:pointer}button:hover:enabled{background:#384149}button:disabled{opacity:.48;cursor:default}button.primary{background:#176c57;border-color:#26866e}button.primary:hover:enabled{background:#218369}
+:focus-visible{outline:2px solid var(--mint);outline-offset:2px}input[type=checkbox]{accent-color:#187bff;margin:0 5px 0 0}
+label{display:flex;gap:5px;align-items:center}label.field,#fields label{display:grid;gap:2px;color:var(--muted);min-width:0}
+select,input[type=number]{width:100%;min-width:0}select{color-scheme:dark}#method{width:auto;font-size:13px}
+#status{font-size:12px;padding:3px 10px;border-radius:20px;background:#32383e;overflow-wrap:anywhere}#status.live{background:#146c58;color:#fff}
+main{padding:16px 20px;display:grid;gap:15px}section{background:#202427;border:1px solid #30363a;border-radius:7px;padding:14px 16px;min-width:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px 20px;align-items:end;margin:9px 0}
+.grid>label:not(.field){min-height:32px}p{margin-top:9px}.meta{margin-left:auto}.line{margin:8px 0;gap:7px}.line input[type=number]{width:70px}.line label{font-size:14px}
+.tiny{font-size:13px;min-height:24px;padding:2px 8px}pre{height:216px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.45 ui-monospace,Consolas,monospace;color:#adb8c0;margin:10px 0 0}
+.bad{color:#ffa7ad}#hint{overflow-wrap:anywhere}progress{width:100%;height:6px;accent-color:var(--mint)}
+[hidden],#connect:disabled,#stop:disabled{display:none!important}
+@media(max-width:760px){header,nav{padding:10px 12px}main{padding:12px;gap:12px}section{padding:12px}.meta{margin:0;width:100%}button,select,input:not([type=checkbox]){min-height:40px;font-size:16px}input[type=checkbox]{width:17px;height:17px}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.grid .wide{grid-column:1/-1}.line{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) 34px;align-items:end;gap:5px}.line label{display:grid;gap:2px;color:var(--muted)}.line input[type=number]{width:100%;padding:5px}.line small{display:none}.tiny{min-height:34px}#method{max-width:100%}.tools{gap:10px}pre{height:175px}.line button{padding:4px}}
 </style>
-<small>踏板工作室　/　BLE · 0.3</small><h1>Chocolate Plus</h1>
-<p>僅讀取踏板。草稿與備份都保留在你的裝置上。</p>
-<section><b id="status" role="status">尚未連線</b>
-<p>先在其他分頁按 Disconnect，關閉 MIDI Suite。請透過 HTTPS 在 Bluefy 開啟。</p>
-<select id="method" aria-label="搜尋方式"><option>Bluefy · 依名稱搜尋</option><option>Bluefy · 全部裝置</option><option>授權 AE40 · 短碼</option><option>標準模式 · 完整 UUID</option></select>
-<p id="hint">請選 FootCtrlPlus。清單空白時改用「Bluefy · 全部裝置」。</p>
-<div class="row"><button class="main" id="connect">連接踏板</button><button id="stop" disabled>中斷</button></div>
-<button id="read" disabled>讀取完整設定</button>
-<progress value="0" max="23646" id="progress"></progress>
-<details open><summary>連線紀錄</summary><pre id="log"></pre><button id="copy">複製紀錄</button></details></section>
-<section><h2>設定快照</h2><p>可先用範例熟悉操作，或開啟本工具產生的 JSON。</p>
-<button id="demo">載入模擬資料</button> <input type="file" accept=".json" id="load" aria-label="匯入備份">
-<div id="editor" hidden><b id="source"></b><p id="info"></p>
-<button id="save">下載原始備份</button>
-<h2>Advanced Custom · 草稿</h2>
-<div class="row"><select id="bank" aria-label="Bank"></select><select id="key" aria-label="踩釘"></select><select id="side" aria-label="訊息組"></select><select id="slot" aria-label="訊息序號"></select></div>
-<p>每筆 5 bytes。類型為原始碼，請先比對已知的 PC 或 CC 設定。資料欄位使用十進位。</p>
-<div class="row" id="fields"></div><p id="changes"></p><button id="reset">復原全部草稿</button> <button class="main" id="draft">下載草稿 JSON</button></div></section>
-<p>獨立實驗版 · 不支援第一代 Chocolate。重新載入前請先下載草稿。<a href="https://dtnprt.github.io/chocolate/analysis/">協定參考</a></p>
+<header><h1>Chocolate Plus <span>Web Config</span> <small>v0.4</small></h1>
+<div class="tools"><span id="status" role="status">Not connected</span>
+<button id="connect" class="primary">Connect pedal</button><button id="stop" disabled>Disconnect</button>
+<button id="demo">Simulated pedal</button>
+<label><input id="all" type="checkbox" checked>show all BLE devices</label>
+<select id="method" aria-label="搜尋方式"><option>Bluefy · 依名稱</option><option selected>Bluefy · 全部裝置</option><option>授權 AE40 · 短碼</option><option>標準模式 · 完整 UUID</option></select></div></header>
+<nav><button id="read" disabled>Read from pedal</button>
+<button disabled class="primary">Write changes</button><button disabled>Write all</button>
+<label><input type="checkbox" disabled>auto-send changes</label>
+<button id="reset">Revert</button><button id="importBtn">Import JSON</button><input type="file" hidden id="load" accept=".json">
+<button id="draft">Export JSON</button><button id="save">Original backup</button>
+<span class="meta"><span id="source"></span> · <span id="changes"></span></span></nav>
+<main>
+<div id="hint" class="meta" hidden></div><progress id="progress" value="0" max="23646" hidden></progress>
+<section><h2>General</h2>
+<div class="grid">
+<label class="field wide">Mode<select id="mode"></select></label>
+<label class="field">MIDI channel<select id="channel"></select></label>
+<label class="field">TRS jack<select id="trs"><option>Expression pedal</option><option>TRS MIDI</option></select></label>
+<label><input type="checkbox" id="polarity">Polarity reversal</label>
+<label><input type="checkbox" id="bankMidi">Bank MIDI</label>
+<label><input type="checkbox" id="pc">PC display</label>
+<label class="field" id="countBox">Max group count<select id="count"></select></label></div>
+<p id="description"></p></section>
+<section id="custom" hidden><h2>Custom control</h2><div id="switches" class="grid"></div></section>
+<section id="editor" hidden><h2>Advanced custom mode</h2><div class="grid"><label class="field">Bank<select id="bank"></select></label><label class="field">Switch<select id="key"></select></label><label class="field">Message set<select id="side"></select></label><label class="field">Slot<select id="slot"></select></label></div><div class="grid" id="fields"></div><p>Raw MIDI bytes · Type 0 = PC, 1 = CC · Channel 0–15</p></section>
+<section><h2>Expression pedal (Interface) MIDI</h2><p>Up to 16 CC messages. Set the channel, controller and range for each message.</p>
+<div id="messages"></div><button class="tiny" id="add">+ add message</button></section>
+<section><div class="row"><h2>Log</h2><button id="clear" class="tiny">clear</button><button id="copy" class="tiny">copy</button><label><input type="checkbox" id="trace">show TX/RX bytes</label></div><pre id="log"></pre></section>
+</main>
 <script>
 'use strict';
 const $=id=>document.getElementById(id), N=23646, nameBLE='FootCtrlPlus';
 const uuid=id=>'0000'+id+'-0000-1000-8000-00805f9b34fb';
 let device,tx,rx,pending,buffer=[],identity='',session=0,original,edited,label;
 function log(msg){
- const el=$('log');el.textContent=(el.textContent+new Date().toLocaleTimeString()+' '+msg+'\n').slice(-6000);el.scrollTop=el.scrollHeight;
+ const el=$('log'),row=document.createElement('div');
+ row.className=/失敗|錯誤/.test(msg)?'bad':/已連線|完成|已複製/.test(msg)?'ok':'';
+ row.textContent=new Date().toLocaleTimeString()+'  '+(row.className==='ok'?'OK':row.className?'ERROR':'INFO')+'   '+msg;
+ el.append(row);while(el.childElementCount>240)el.firstChild.remove();el.scrollTop=el.scrollHeight;
 }
-function state(s){$('status').textContent=s;log(s)}
+function state(s){
+ $('status').className=tx&&/已連線|讀取完成/.test(s)?'live':'';
+ $('hint').hidden=!s.includes('失敗');$('progress').hidden=true;
+ $('all').disabled=$('method').disabled;
+ $('status').textContent=s;log(s)}
 function error(e){return [e?.name,e?.message||String(e??'未回傳錯誤內容')].filter(Boolean).join(' ')}
 function sum(data){return ~data.reduce((a,b)=>a+b,0)&255}
 function frame(cmd,p=[]){
@@ -40,6 +76,7 @@ function frame(cmd,p=[]){
 function receive(e){
  if(e.target!==rx)return;
  const v=e.target.value;
+ if($('trace').checked)log('RX '+hexBytes(new Uint8Array(v.buffer,v.byteOffset,v.byteLength)));
  buffer.push(...new Uint8Array(v.buffer,v.byteOffset,v.byteLength));
  while(buffer.length>=7){
  if(buffer[0]!==0||buffer[1]!==89){buffer.shift();continue}
@@ -52,7 +89,9 @@ function receive(e){
  if(bytes[2]!==pending.cmd){log('收到其他命令 '+bytes[2].toString(16)+'，長度 '+size);continue}
  pending.done(data);
  }}
+function hexBytes(arr){return Array.from(arr,b=>b.toString(16).padStart(2,'0')).join(' ')}
 function request(cmd,p){
+ if($('trace').checked)log('TX '+hexBytes(frame(cmd,p)));
  return new Promise((resolve,reject)=>{
  const timer=setTimeout(()=>fail(Error('等候回覆逾時，收到 '+buffer.length+' bytes')),5000);
  function finish(fn,x){if(pending?.fail!==fail)return;clearTimeout(timer);pending=null;fn(x)}
@@ -79,7 +118,7 @@ $('connect').onclick=async()=>{
  if(!navigator.bluetooth)throw Error('請使用支援 Web Bluetooth 的瀏覽器與 HTTPS');
  const opts=mode===1?{acceptAllDevices:true}:{filters:[{name:nameBLE}]};
  if(mode>=2)opts.optionalServices=[mode===2?0xae40:uuid('ae40')];
- log('v0.3 '+JSON.stringify(opts));
+ log('v0.4 '+JSON.stringify(opts));
  next(step);const d=await navigator.bluetooth.requestDevice(opts);
  if(d.name!==nameBLE)throw Error('請選 FootCtrlPlus');
  device=d;d.addEventListener('gattserverdisconnected',()=>{if(session===id)stop()},{once:true});
@@ -115,7 +154,7 @@ function replaceOK(){return !edited||!edited.some((x,i)=>x!==original[i])||confi
 $('read').onclick=async()=>{
  if(!replaceOK())return;
  let headerSize;
- const id=session,bytes=[];$('read').disabled=true;$('progress').value=0;
+ const id=session,bytes=[];$('read').disabled=true;$('progress').value=0;$('progress').hidden=false;
  try{
  while(bytes.length<N){
  const a=bytes.length,n=Math.min(128,N-a);
@@ -145,20 +184,20 @@ for(const [id,items] of Object.entries({bank:Array.from({length:8},(_,i)=>'Bank 
  items.forEach(x=>$(id).add(new Option(x)));$(id).onchange=render
 }
 function offset(){return 94+417*(4*$('bank').selectedIndex+$('key').selectedIndex)+80*$('side').selectedIndex+5*$('slot').selectedIndex}
-const inputs=['啟用','通道','類型','Data 1','Data 2'].map((title,i)=>{
+const inputs=['Enabled','Channel','Type','Data 1','Data 2'].map((title,i)=>{
  const l=document.createElement('label'),f=document.createElement('input');l.textContent=title;f.type='number';f.min=0;f.max=[1,16,255,127,127][i];
  f.onchange=()=>{if(f.value!==''&&f.validity.valid)edited[offset()+i]=Number(f.value);else alert('有效範圍 0–'+f.max);render()};
  l.append(f);$('fields').append(l);return f
 });
 function render(){
  inputs.forEach((f,i)=>f.value=edited[offset()+i]);
- $('changes').textContent='差異 '+edited.reduce((n,x,i)=>n+(original[i]!==x),0)+' bytes · 未寫入踏板'
+ displaySettings();
 }
 function openData(bytes,title){
  original=bytes.slice();edited=bytes.slice();label=title;$('editor').hidden=false;$('source').textContent=title;
- $('info').textContent='模式 '+bytes[0]+' · MIDI 通道原始值 '+bytes[2]+' · '+N+' bytes';render()
+ render()
 }
-$('demo').onclick=()=>{if(replaceOK()){const b=Array(N).fill(0);b.splice(94,5,1,1,176,64,127);openData(b,'模擬資料 · 非實機')}}
+
 $('reset').onclick=()=>{if(replaceOK()){edited=original.slice();render()}};
 function download(kind,bytes){
  const a=document.createElement('a');a.download='FootCtrlPlus-'+kind+'-'+Date.now()+'.json';
@@ -168,7 +207,78 @@ $('save').onclick=()=>download('snapshot',original);$('draft').onclick=()=>downl
 $('load').onchange=async e=>{
  const file=e.target.files[0];e.target.value='';if(!file||!replaceOK())return;
  try{if(file.size>500000)throw Error();const b=JSON.parse(await file.text());
- if(b.format!=='pedal-v1'||!Array.isArray(b.bytes)||b.bytes.length!==N||!b.bytes.every(x=>Number.isInteger(x)&&x>=0&&x<=255))throw Error();
+ if(b.format!=='pedal-v1'||!Array.isArray(b.bytes)||b.bytes.length!==N||b.bytes[0]>12||b.bytes[2]>16||!b.bytes.every(x=>Number.isInteger(x)&&x>=0&&x<=255))throw Error();
  openData(b.bytes,'匯入 '+String(b.kind).slice(0,12)+' · '+String(b.label).slice(0,80))
  }catch{alert('備份格式或長度錯誤')}}
+const modes=['Program change A','Program change B','Custom control','Advanced custom mode','Manufacturer control','Touch screen (Android)','Video mode','Keyboard A','Keyboard B','Multimedia keyboard','Custom keyboard mode','Mixed key mode','Speaker mode'];
+const descriptions=['A–D send PC, E/F switch groups. 128 sounds total.','Program change B · A–D send program changes.','Set a CC number and switching behavior for A–D.','Edit 8 banks of 4 switches. Each switch has two sets of 16 MIDI messages.'];
+modes.forEach((m,i)=>$('mode').add(new Option(i+': '+m)));
+for(let i=0;i<=16;i++)$('channel').add(new Option(i<16?String(i+1):'16 (raw)'));
+for(let i=1;i<=256;i++)$('count').add(new Option(String(i)));
+$('all').onchange=()=>{$('method').selectedIndex=$('all').checked?1:0};
+$('method').onchange=()=>{$('all').checked=$('method').selectedIndex===1};
+$('clear').onclick=()=>{$('log').textContent=''};
+$('importBtn').onclick=()=>$('load').click();
+const flags={polarity:23642,bankMidi:23643,pc:23644};
+for(const [id,at] of Object.entries(flags)){
+ $(id).onchange=()=>{edited[at]=Number($(id).checked);dirty()}
+}
+function countOffset(){return ({0:23637,1:23638,3:23639})[edited[0]]}
+$('count').onchange=()=>{if(countOffset()!=null){edited[countOffset()]=$('count').selectedIndex;dirty()}};
+for(const [id,at] of Object.entries({mode:0,channel:2,trs:1})){
+ $(id).onchange=()=>{edited[at]=$(id).selectedIndex;render()}
+}
+function dirty(){
+ const n=edited.reduce((total,x,i)=>total+(original[i]!==x),0);
+ $('changes').textContent=(n?n+' bytes changed':'No changes')+' · 僅編輯草稿';
+ $('reset').disabled=!n;
+}
+function field(text,at,delta=0){
+ const wrap=document.createElement('label'),input=document.createElement('input');
+ wrap.textContent=text;input.type='number';input.min=delta;input.max=delta?16:127;
+ input.value=edited[at]+delta;
+ input.onchange=()=>{
+   if(input.value!==''&&input.validity.valid){edited[at]=Number(input.value)-delta;dirty()}
+   else input.value=edited[at]+delta;
+ };
+ wrap.append(input);return wrap
+}
+function displaySettings(){
+ const mode=edited[0];
+ $('mode').selectedIndex=mode;$('channel').selectedIndex=edited[2];$('trs').selectedIndex=edited[1];
+ for(const [id,at] of Object.entries(flags))$(id).checked=!!edited[at];
+ $('description').textContent=descriptions[mode]||'此模式可調整一般設定，專屬按鍵配置保留原值。';
+ $('countBox').hidden=countOffset()==null;
+ if(countOffset()!=null)$('count').selectedIndex=edited[countOffset()];
+ $('editor').hidden=mode!==3;$('custom').hidden=mode!==2;
+ $('switches').textContent='';
+ if(mode===2)for(let i=0;i<4;i++){
+   const row=document.createElement('div'),toggle=document.createElement('input'),l=document.createElement('label');
+   toggle.type='checkbox';toggle.checked=!!edited[3+2*i];
+   toggle.onchange=()=>{edited[3+2*i]=Number(toggle.checked);dirty()};
+   l.append(toggle,'Toggle');row.append(field('ABCD'[i]+' · CC',4+2*i),l);$('switches').append(row)
+ }
+ const list=$('messages');list.textContent='';let empty=-1,active=0;
+ for(let i=0;i<16;i++){
+   const at=13+i*5;
+   if(!edited[at]){if(empty<0)empty=at;continue}
+   const row=document.createElement('div'),num=document.createElement('small'),del=document.createElement('button');
+   row.className='line';num.textContent=i+1;del.textContent='×';del.title='Remove message '+(i+1);
+   del.onclick=()=>{edited[at]=0;render()};
+   row.append(num,field('ch',at+1,1),field('CC',at+2),field('min',at+3),field('max',at+4),del);
+   list.append(row);active++
+ }
+ if(!active)list.textContent='No messages ';
+ $('add').disabled=empty<0;
+ $('add').onclick=()=>{if(empty>=0){edited.splice(empty,5,1,0,11,0,127);render()}};
+ dirty()
+}
+function preview(){
+ const b=Array(N).fill(0);
+ b.splice(13,5,1,0,6,127,0);b[23637]=126;b[23643]=b[23644]=1;
+ b.splice(94,5,1,0,1,64,127);openData(b,'模擬資料');
+}
+$('demo').onclick=()=>{if(replaceOK())preview()};
+preview();
+log('v0.4 · 模擬資料。連接後按 Read from pedal 載入實機設定。');
 </script></html>
