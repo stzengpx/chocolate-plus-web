@@ -31,6 +31,8 @@ h3{margin:0;color:var(--mint);font-size:16px}article strong{font-size:13px;margi
 .midi button{grid-column:5}.midi input[type=number],.midi select,.keyrow select{padding:5px 3px;width:100%}
 textarea{background:#262d31;color:#fff;font:14px monospace;padding:7px;width:100%;min-height:64px}
 @media(max-width:520px){.tabs{display:grid;grid-template-columns:1fr 1fr}.pads{grid-template-columns:minmax(0,1fr)}article{padding:9px}.midi{grid-template-columns:minmax(0,1.5fr) repeat(3,minmax(0,1fr)) 28px}.midi button{padding:2px}.midi select,.midi input[type=number]{font-size:15px}#groups button{padding:4px 8px}}
+footer{text-align:center;padding:0 12px 20px}
+footer a{color:var(--mint);overflow-wrap:anywhere;text-underline-offset:3px;display:inline-block;padding:12px 0}
 </style>
 <header><h1>Chocolate Plus <span>Web Config</span> <small>v0.8</small></h1>
 <div class="tools"><span id="status" role="status">Not connected</span>
@@ -69,6 +71,9 @@ textarea{background:#262d31;color:#fff;font:14px monospace;padding:7px;width:100
 <div id="messages"></div><button class="tiny" id="add">+ add message</button></section>
 </div><section><div class="row"><h2>Log</h2><button id="clear" class="tiny">clear</button><button id="copy" class="tiny">copy</button><label><input type="checkbox" id="trace">show TX/RX bytes</label></div><pre id="log"></pre></section>
 </main>
+<footer>
+  <a href="https://dtnprt.github.io/chocolate/webconfig/" target="_blank" rel="noopener noreferrer" title="在新分頁開啟">https://dtnprt.github.io/chocolate/webconfig/</a>
+</footer>
 <script>
 'use strict';
 const $=id=>document.getElementById(id), N=23646, nameBLE='FootCtrlPlus';
