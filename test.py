@@ -13,13 +13,14 @@ with sync_playwright() as pw:
     assert page.locator('.line').count() == 2
     page.locator('.line button').last.click()
     page.select_option('#mode', index=3)
-    page.select_option('#bank', index=7)
-    page.select_option('#key', index=3)
-    page.select_option('#side', index=1)
-    page.select_option('#slot', index=15)
-    page.locator('#fields input[type=number]').last.fill('72')
-    page.keyboard.press('Tab')
-    assert page.evaluate('edited[13180]===72 && original[13180]===0')
+    assert page.locator('article').count() == 4
+    page.locator('article').first.get_by_text('+ CC', exact=True).click()
+    assert page.evaluate('edited[99] === 1')
+    page.select_option('#mode', index=10)
+    assert page.locator('.keyrow').count() == 4
+    page.select_option('#mode', index=11)
+    page.locator('article select').first.select_option(index=2)
+    assert page.evaluate('edited[13509] === 2')
     assert page.evaluate('document.body.scrollWidth<=390')
     page.evaluate('window.confirm=()=>true')
     page.click('#reset')
