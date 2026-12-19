@@ -18,9 +18,32 @@ assert.equal(commands.length,186);
 assert(commands.every(c=>[17,35].includes(c)));
 $('bank').selectedIndex=7;$('key').selectedIndex=3;$('side').selectedIndex=1;$('slot').selectedIndex=15;
 assert.equal(offset()+4,13180);
+const dispatch=ch.writeValue;
+let badAddress=false;
+ch.writeValue=async p=>{
+ if(p[2]!==35)return dispatch(p);
+ const addr=p[7]+256*p[8];
+ const header=Array.from(p.slice(6,14));
+ if(badAddress && addr===128)header[1]=0;
+ const payload=Array.from({length:p[11]},(_,i)=>(addr+i+7)%256);
+ const reply=frame(35,header.concat(payload));
+ for(let i=0;i<reply.length;i+=17){
+   ch.value=new DataView(reply.buffer,i,Math.min(17,reply.length-i));
+   ch.dispatchEvent(new Event('characteristicvaluechanged'));
+ }
+};
+await $('read').onclick();
+assert.equal(original.length,23646);
+assert(original.every((x,i)=>x===(i+7)%256));
+badAddress=true;
+await $('read').onclick();
+assert.match($('status').textContent,/128.*標頭不符/);
+assert(original.every((x,i)=>x===(i+7)%256));
+ch.writeValue=dispatch;
+await $('connect').onclick();
 window.corrupt=true;await $('read').onclick();
 assert.match($('status').textContent,/校驗失敗/);
 assert($('read').disabled);
-assert(original.every((x,i)=>x===i%256));
+assert(original.every((x,i)=>x===(i+7)%256));
 console.log('PASS');
 })()`)
