@@ -8,11 +8,16 @@ with sync_playwright() as pw:
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.goto(Path('index.html').resolve().as_uri())
     page.click('#demo')
+    assert page.locator('#mode option').count() == 13
+    page.click('#add')
+    assert page.locator('.line').count() == 2
+    page.locator('.line button').last.click()
+    page.select_option('#mode', index=3)
     page.select_option('#bank', index=7)
     page.select_option('#key', index=3)
     page.select_option('#side', index=1)
     page.select_option('#slot', index=15)
-    page.locator('input[type=number]').last.fill('72')
+    page.locator('#fields input[type=number]').last.fill('72')
     page.keyboard.press('Tab')
     assert page.evaluate('edited[13180]===72 && original[13180]===0')
     assert page.evaluate('document.body.scrollWidth<=390')
