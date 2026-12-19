@@ -10,6 +10,15 @@ const mock=fs.readFileSync('test.py','utf8').split('page.evaluate("""()=>{')[1].
 eval(src+'\n'+mock+`
 (async()=>{
 assert.deepEqual([...frame(17)],[0,89,17,0,0,0,255]);
+assert.equal(modes.length,13);
+assert.equal(edited[15],6);
+$('add').onclick();
+assert.equal(edited[18],1);
+$('mode').selectedIndex=3;
+$('mode').onchange();
+assert.equal($('editor').hidden,false);
+$('reset').onclick();
+assert.deepEqual(edited,original);
 await $('connect').onclick();
 await $('read').onclick();
 assert.equal(original.length,23646);
