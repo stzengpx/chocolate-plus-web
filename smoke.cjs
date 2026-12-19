@@ -1,6 +1,6 @@
 const fs=require('node:fs'),assert=require('node:assert/strict');
 const elements={};
-global.document={getElementById:id=>elements[id]??={selectedIndex:0,add(){},append(){},textContent:''},createElement:()=>({append(){}})};
+global.document={getElementById:id=>elements[id]??={selectedIndex:0,add(){},append(){},textContent:''},createElement:()=>({append(){},add(){}})};
 global.Option=class {};
 global.window=global;
 global.confirm=()=>true;
@@ -25,8 +25,12 @@ assert.equal(original.length,23646);
 assert(original.every((x,i)=>x===i%256));
 assert.equal(commands.length,186);
 assert(commands.every(c=>[17,35].includes(c)));
-$('bank').selectedIndex=7;$('key').selectedIndex=3;$('side').selectedIndex=1;$('slot').selectedIndex=15;
-assert.equal(offset()+4,13180);
+assert.equal(switchBase(3,7,3)+416,13436);
+assert.equal(switchBase(10,5,3)+2,13508);
+assert.equal(switchBase(11,5,3)+421,23636);
+for(const v of [2,3,10,11]){
+ const snapshot=edited.slice();viewMode(v);draw();assert.deepEqual(edited,snapshot);
+}
 const dispatch=ch.writeValue;
 let badAddress=false;
 ch.writeValue=async p=>{
