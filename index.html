@@ -32,7 +32,7 @@ h3{margin:0;color:var(--mint);font-size:16px}article strong{font-size:13px;margi
 textarea{background:#262d31;color:#fff;font:14px monospace;padding:7px;width:100%;min-height:64px}
 @media(max-width:520px){.tabs{display:grid;grid-template-columns:1fr 1fr}.pads{grid-template-columns:minmax(0,1fr)}article{padding:9px}.midi{grid-template-columns:minmax(0,1.5fr) repeat(3,minmax(0,1fr)) 28px}.midi button{padding:2px}.midi select,.midi input[type=number]{font-size:15px}#groups button{padding:4px 8px}}
 </style>
-<header><h1>Chocolate Plus <span>Web Config</span> <small>v0.7</small></h1>
+<header><h1>Chocolate Plus <span>Web Config</span> <small>v0.8</small></h1>
 <div class="tools"><span id="status" role="status">Not connected</span>
 <button id="connect" class="primary">Connect pedal</button><button id="stop" disabled>Disconnect</button>
 <button id="demo">Simulated pedal</button>
@@ -46,7 +46,7 @@ textarea{background:#262d31;color:#fff;font:14px monospace;padding:7px;width:100
 <button id="reset">Revert</button><button id="importBtn">Import JSON / .fcp</button><input type="file" hidden id="load" accept=".json,.fcp">
 <button id="draft">Export JSON</button><button id="fcp">Export .fcp</button><button id="save">Original backup</button>
 <span class="meta"><span id="source"></span> · <span id="changes"></span></span></nav>
-<main>
+<div id="writeStatus" role="status" style="padding:9px 20px;background:#1b2829;color:#8fe5d1;font-size:14px;overflow-wrap:anywhere"></div><main>
 <div id="hint" class="meta" hidden></div><progress id="progress" value="0" max="23646" hidden></progress>
 <div id="settings" style="display:grid;gap:15px;min-width:0"><section><h2>General</h2>
 <div class="grid">
@@ -128,14 +128,14 @@ function request(cmd,p){
  send().catch(fail)
  })
 }
-let keepTimer;
+let keepTimer, heartbeatTask=null, working='';
 function heartbeat(){
  clearInterval(keepTimer);
  if(!$('keep').checked)return;
  keepTimer=setInterval(async()=>{
    if(!tx||busy||pending||!$('keep').checked||$('read').disabled)return;
    const id=session;
-   try{await request(0x11)}catch(e){if(id===session)log('keep-alive · '+error(e))}
+   try{heartbeatTask=request(0x11);await heartbeatTask}catch(e){if(id===session)log('keep-alive · '+error(e))}finally{if(id===session)heartbeatTask=null}
  },10000);
 }
 $('keep').onchange=heartbeat;
@@ -147,11 +147,14 @@ function cancelAuto(){
 }
 function controls(){
  const changed=edited?.some((value,i)=>value!==original[i]);
+ $('writeStatus').textContent=busy?working:!live()?
+   (identity?'尚未同步，請按 Read from pedal 載入踏板設定。':'未連線 · 按 Connect pedal，將自動讀取實機設定後解鎖寫入。'):
+   (changed?($('auto').checked?'已開啟自動寫入，等待送出變更。':'可寫入 · 按 Write changes 儲存變更，或按 Write all 覆寫完整設定。'):'已同步 · Write all 可用。修改設定後即可按 Write changes。');
  $('writeDiff').disabled=busy||!live()||!changed;
  $('writeAll').disabled=$('auto').disabled=busy||!live();
  $('read').disabled=busy||!tx||!live()&&!identity;
  $('reset').disabled=busy||!changed;
- $('demo').disabled=$('importBtn').disabled=$('load').disabled=busy;
+ $('demo').disabled=busy||!!identity;$('importBtn').disabled=$('load').disabled=busy;
  $('settings').inert=busy;$('smallPackets').disabled=busy;
  $('changes').textContent=(changed?edited.reduce((n,x,i)=>n+Number(x!==original[i]),0)+' bytes changed':'No changes')+
    (busy?' · 傳輸中':live()?($('auto').checked?' · 自動寫入':' · 手動寫入'):' · 僅編輯草稿');
@@ -184,20 +187,22 @@ async function verifyRange(id,a,n,expected,phase){
 }
 function progress(phase,i,total){
  $('progress').hidden=false;$('progress').value=N*i/total;
- $('status').textContent=phase+' '+i+' / '+total;
+ $('writeStatus').textContent=$('status').textContent=phase+' '+i+' / '+total;
 }
 async function writeSettings(all,automatic=false){
  clearTimeout(autoTimer);
  if(busy||!live()||(automatic&&!$('auto').checked))return;
- if(pending){if(automatic)autoTimer=setTimeout(()=>writeSettings(false,true),300);else log('請稍候，keep-alive 進行中');return}
+ if(pending&&!heartbeatTask)return;
  const id=session,before=original.slice(),target=edited.slice();
  const ranges=splitRanges(before,target,all);
  if(!ranges.length)return;
  const total=ranges.reduce((s,r)=>s+r[1],0);
  if(!automatic&&!confirm(identity+'\n'+(all?'覆寫全部 23,646 bytes 設定，包括未變動的欄位。':'寫入 '+total+' bytes 變更。')+'\n實驗功能，建議先下載 Original backup。請保持前景及供電，確定寫入？'))return;
- busy=true;controls();
+ working='正在核對實機設定，請保持畫面開啟。';busy=true;controls();
  let sent=0,verified=0;
  try{
+   if(heartbeatTask)await heartbeatTask;
+   checkSession(id);
    log((automatic?'Auto-send':all?'Write all':'Write changes')+' · '+total+' bytes');
    for(const [a,n] of ranges){
      progress('寫前核對',a,N);
@@ -208,7 +213,9 @@ async function writeSettings(all,automatic=false){
      progress('寫入並讀回',verified,total);
      const header=readHeader(a,n);
      sent+=n;
-     const ack=await request(0x22,header.concat(target.slice(a,a+n)));
+     const ack=await request(0x22,header.concat(target.slice(a,a+n))).catch(e=>{
+       throw Error('0x22 @ '+a+' · '+error(e)+' · RX '+hexBytes(buffer.slice(0,12)));
+     });
      checkSession(id);
      if(ack.length!==1||ack[0]!==0)throw Error('踏板拒絕寫入 @ '+a+' · ACK '+hexBytes(ack));
      if(!verified)log('0x00 ACK · result 0');
@@ -241,7 +248,7 @@ $('auto').onchange=()=>{
  controls();schedule()
 };
 function stop(){
- clearInterval(keepTimer);const interrupted=busy;
+ clearInterval(keepTimer);heartbeatTask=null;const interrupted=busy;
  cancelAuto();busy=false;liveSession=-1;identity='';
  session++;pending?.fail(Error('已中斷'));buffer=[];
  rx?.removeEventListener('characteristicvaluechanged',receive);
@@ -259,7 +266,7 @@ $('connect').onclick=async()=>{
  if(!navigator.bluetooth)throw Error('請使用支援 Web Bluetooth 的瀏覽器與 HTTPS');
  const opts=mode===1?{acceptAllDevices:true}:{filters:[{name:nameBLE}]};
  if(mode>=2)opts.optionalServices=[mode===2?0xae40:uuid('ae40')];
- log('v0.7 '+JSON.stringify(opts));
+ log('v0.8 '+JSON.stringify(opts));
  next(step);const d=await navigator.bluetooth.requestDevice(opts);
  if(d.name!==nameBLE)throw Error('請選 FootCtrlPlus');
  device=d;d.addEventListener('gattserverdisconnected',()=>{if(session===id)stop()},{once:true});
@@ -283,7 +290,8 @@ $('connect').onclick=async()=>{
  next('查詢型號 0x11');const answer=await request(17);
  next('驗證型號');identity=String.fromCharCode(...answer).split('\0')[0];
  if(!identity.startsWith(nameBLE))throw Error('回覆格式不符，長度 '+answer.length);
- $('hint').textContent='可讀取設定，操作期間請維持前景。';state('已連線 · '+identity);$('read').disabled=false;heartbeat();
+ $('hint').textContent='可讀取設定，操作期間請維持前景。';state('已連線 · '+identity);controls();heartbeat();
+ await readPedal();
  }catch(e){if(id===session){
    stop();state(step+' 失敗 · '+error(e));
    $('hint').textContent=step==='選擇裝置'
@@ -292,13 +300,17 @@ $('connect').onclick=async()=>{
  }}
 };
 function replaceOK(){return !edited||!edited.some((x,i)=>x!==original[i])||confirm('目前草稿會被取代，繼續？')}
-$('read').onclick=async()=>{
- if(pending){log('請稍候，keep-alive 進行中');return}
- if(busy||!tx||!identity||!replaceOK())return;
+$('read').onclick=()=>readPedal();
+async function readPedal(){
+ if(busy||!tx||!identity)return;
+ if(!replaceOK()){controls();log('保留草稿。匯出後按 Read from pedal 再同步。');return}
+ working='正在讀取踏板設定，完成後開放寫入。';
  cancelAuto();busy=true;liveSession=-1;controls();
  let headerSize;
  const id=session,bytes=[];$('read').disabled=true;$('progress').value=0;$('progress').hidden=false;
  try{
+ if(heartbeatTask)await heartbeatTask;
+ checkSession(id);
  while(bytes.length<N){
  const a=bytes.length,n=Math.min(128,N-a);
  const query=[4,a&255,(a>>8)&255,0,0,n,0,0];
@@ -316,11 +328,11 @@ $('read').onclick=async()=>{
    log('讀取格式 · 標頭 '+extra+' bytes，資料 '+n+' bytes');
  }else if(headerSize!==extra)throw Error('回覆格式在讀取途中改變');
  const part=reply.slice(extra);
- bytes.push(...part);$('progress').value=bytes.length;$('status').textContent='讀取 '+bytes.length+' / '+N;
+ bytes.push(...part);$('progress').value=bytes.length;$('writeStatus').textContent=$('status').textContent='讀取 '+bytes.length+' / '+N;
  }
  if(bytes[0]>12||bytes[2]>16)throw Error('設定欄位超出已知範圍');
  backup=bytes.slice();backupName=identity;
- openData(bytes,identity);liveSession=id;busy=false;controls();state('讀取完成 · '+identity);
+ openData(bytes,identity);liveSession=id;busy=false;controls();state('讀取完成 · '+identity);log('Write all / auto-send 已開放，變更設定後可寫入差異。');
  }catch(e){if(id===session){stop();$('hint').textContent='未儲存不完整的讀取結果。請複製下方紀錄。';state('讀取失敗 @ '+bytes.length+' · '+error(e))}}
 };
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('log').textContent);log('已複製')}catch{log('請長按紀錄複製')}};
@@ -468,9 +480,11 @@ $('load').onchange=async e=>{
  const b=raw?{format:'pedal-v1',kind:'FCP',label:'未驗證來源',bytes:Array.from(new Uint8Array(await file.arrayBuffer()))}:JSON.parse(await file.text());
  if(b.format!=='pedal-v1'||!Array.isArray(b.bytes)||b.bytes.length!==N||b.bytes[0]>12||b.bytes[2]>16||!b.bytes.every(x=>Number.isInteger(x)&&x>=0&&x<=255))throw Error();
  if(busy)return;
- if(live()&&(raw||b.label===identity)&&confirm((raw?'FCP 無型號資訊，請確認來源是相容的 Chocolate Plus。':'')+'匯入為待寫入草稿？自動寫入會關閉。')){
+ if(live()&&(raw||b.label===identity)){
+   if(!confirm((raw?'FCP 無型號資訊，請確認來源是相容的 Chocolate Plus。':'')+'匯入為待寫入草稿？自動寫入會關閉。'))return;
    cancelAuto();edited=b.bytes.slice();viewMode(edited[0]);render();log('已匯入草稿，尚未寫入');return;
  }
+ if(live()){alert('檔案與踏板版本不符。已保留連線與目前設定。');return}
  openData(b.bytes,'匯入 '+String(b.kind).slice(0,12)+' · '+String(b.label).slice(0,80))
  }catch{alert('備份格式或長度錯誤')}}
 const modes=['Program change A','Program change B','Custom control','Advanced custom mode','Manufacturer control','Touch screen (Android)','Video mode','Keyboard A','Keyboard B','Multimedia keyboard','Custom keyboard mode','Mixed key mode','Speaker mode'];
@@ -496,9 +510,13 @@ function field(text,at,delta=0){
  const wrap=document.createElement('label'),input=document.createElement('input');
  wrap.textContent=text;input.type='number';input.min=delta;input.max=delta?16:127;
  input.value=edited[at]+delta;
+ input.oninput=()=>{
+   clearTimeout(autoTimer);
+   if(input.value!==''&&input.validity.valid){edited[at]=Number(input.value)-delta;dirty()}
+ };
  input.onchange=()=>{
    if(input.value!==''&&input.validity.valid){edited[at]=Number(input.value)-delta;dirty()}
-   else input.value=edited[at]+delta;
+   else {input.value=edited[at]+delta;dirty()}
  };
  wrap.append(input);return wrap
 }
@@ -536,5 +554,5 @@ function preview(){
 }
 $('demo').onclick=()=>{if(replaceOK())preview()};
 preview();
-log('v0.7 · 模擬資料。連接後按 Read from pedal 載入實機設定。');
+log('v0.8 · 模擬資料。連接後按 Read from pedal 載入實機設定。');
 </script></html>
