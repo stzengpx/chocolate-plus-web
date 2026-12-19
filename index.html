@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>踏板工作室 · Chocolate Plus</title>
+<style>
+*{box-sizing:border-box}body{background:#10171e;color:#f4f6fa;font:16px/1.6 system-ui;margin:0 auto;padding:28px 16px;max-width:720px}small,b{color:#69e1c4;letter-spacing:1px}h1,h2,p{margin:5px 0 13px}h1{font-size:30px}h2{font-size:19px}section{background:#19252f;padding:17px;border:1px solid #31414e;border-radius:18px;margin:15px 0}p,label{color:#bfd0df;font-size:14px}button,select,input{background:#263947;color:white;border:1px solid #425666;font:inherit;border-radius:11px;padding:10px;margin:4px 0;max-width:100%}button{cursor:pointer}button:disabled{opacity:.42}button.main{background:#71e5c9;color:#0a2624;font-weight:bold}pre{font:13px/1.65 monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:230px;overflow:auto;color:#a7dfed}progress{width:100%;accent-color:#71e5c9}a{color:#71e5c9}summary{cursor:pointer}.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:auto}label input{display:block;width:100%}#status{overflow-wrap:anywhere}
+</style>
+<small>踏板工作室　/　BLE · 0.1</small><h1>Chocolate Plus</h1>
+<p>僅讀取踏板。草稿與備份都保留在你的裝置上。</p>
+<section><b id="status" role="status">尚未連線</b>
+<p>先在其他分頁按 Disconnect，關閉 MIDI Suite。請透過 HTTPS 在 Bluefy 開啟。</p>
+<select id="method" aria-label="搜尋方式"><option>依名稱搜尋 · FootCtrlPlus</option><option>列出全部 BLE 裝置</option><option>相容測試 · 僅連線，不讀取</option></select>
+<div class="row"><button class="main" id="connect">連接踏板</button><button id="stop" disabled>中斷</button></div>
+<button id="read" disabled>讀取完整設定</button>
+<progress value="0" max="23646" id="progress"></progress>
+<details open><summary>連線紀錄</summary><pre id="log"></pre><button id="copy">複製紀錄</button></details></section>
+<section><h2>設定快照</h2><p>可先用範例熟悉操作，或開啟本工具產生的 JSON。</p>
+<button id="demo">載入模擬資料</button> <input type="file" accept=".json" id="load" aria-label="匯入備份">
+<div id="editor" hidden><b id="source"></b><p id="info"></p>
+<button id="save">下載原始備份</button>
+<h2>Advanced Custom · 草稿</h2>
+<div class="row"><select id="bank" aria-label="Bank"></select><select id="key" aria-label="踩釘"></select><select id="side" aria-label="訊息組"></select><select id="slot" aria-label="訊息序號"></select></div>
+<p>每筆 5 bytes。類型為原始碼，請先比對已知的 PC 或 CC 設定。資料欄位使用十進位。</p>
+<div class="row" id="fields"></div><p id="changes"></p><button id="reset">復原全部草稿</button> <button class="main" id="draft">下載草稿 JSON</button></div></section>
+<p>獨立實驗版 · 不支援第一代 Chocolate。重新載入前請先下載草稿。<a href="https://dtnprt.github.io/chocolate/analysis/">協定參考</a></p>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), N=23646, nameBLE='FootCtrlPlus';
+const uuid=id=>'0000'+id+'-0000-1000-8000-00805f9b34fb';
+let device,tx,rx,pending,buffer=[],identity='',session=0,original,edited,label;
+function log(msg){
+ const el=$('log');el.textContent=(el.textContent+new Date().toLocaleTimeString()+' '+msg+'\n').slice(-6000);el.scrollTop=el.scrollHeight;
+}
+function state(s){$('status').textContent=s;log(s)}
+function error(e){return [e?.name,e?.message||String(e??'未回傳錯誤內容')].filter(Boolean).join(' ')}
+function sum(data){return ~data.reduce((a,b)=>a+b,0)&255}
+function frame(cmd,p=[]){
+ const n=p.length;return Uint8Array.of(0,89,cmd,n,n>>8,n>>16,...p,sum(p))
+}
+function receive(e){
+ if(e.target!==rx)return;
+ const v=e.target.value;
+ buffer.push(...new Uint8Array(v.buffer,v.byteOffset,v.byteLength));
+ while(buffer.length>=7){
+ if(buffer[0]!==0||buffer[1]!==89){buffer.shift();continue}
+ const size=buffer[3]+256*buffer[4]+65536*buffer[5];
+ if(size>4096){buffer.shift();continue}
+ if(buffer.length<size+7)return;
+ const bytes=buffer.splice(0,size+7),data=bytes.slice(6,-1);
+ if(!pending)continue;
+ if(sum(data)!==bytes[bytes.length-1])return pending.fail(Error('校驗失敗'));
+ if(bytes[2]!==pending.cmd){log('收到其他命令 '+bytes[2].toString(16)+'，長度 '+size);continue}
+ pending.done(data);
+ }}
+function request(cmd,p){
+ return new Promise((resolve,reject)=>{
+ const timer=setTimeout(()=>fail(Error('等候回覆逾時，收到 '+buffer.length+' bytes')),5000);
+ function finish(fn,x){if(pending?.fail!==fail)return;clearTimeout(timer);pending=null;fn(x)}
+ function fail(e){finish(reject,e)}
+ pending={cmd,fail,done:x=>finish(resolve,x)};
+ const key=tx.properties?.writeWithoutResponse&&tx.writeValueWithoutResponse?'writeValueWithoutResponse':tx.writeValueWithResponse&&tx.properties?.write?'writeValueWithResponse':'writeValue';
+ try{Promise.resolve(tx[key](frame(cmd,p))).catch(fail)}catch(e){fail(e)}
+ })
+}
+function stop(){
+ session++;pending?.fail(Error('已中斷'));buffer=[];
+ rx?.removeEventListener('characteristicvaluechanged',receive);
+ const old=device;device=tx=rx=null;old?.gatt?.disconnect();
+ $('connect').disabled=$('method').disabled=false;$('read').disabled=$('stop').disabled=true;state('尚未連線')
+}
+$('stop').onclick=stop;
+$('connect').onclick=async()=>{
+ const id=++session,mode=$('method').selectedIndex;
+ $('connect').disabled=$('method').disabled=true;
+ let step='選擇裝置';
+ function next(s){if(id!==session)throw Error('取消');state(step=s)}
+ try{
+ if(!navigator.bluetooth)throw Error('請使用支援 Web Bluetooth 的瀏覽器與 HTTPS');
+ const opts=mode===1?{acceptAllDevices:true}:{filters:[{name:nameBLE}]};
+ if(mode!==2)opts.optionalServices=[uuid('ae40')];
+ next(step);const d=await navigator.bluetooth.requestDevice(opts);
+ if(d.name!==nameBLE)throw Error('請選 FootCtrlPlus');
+ device=d;d.addEventListener('gattserverdisconnected',()=>{if(session===id)stop()},{once:true});
+ next('建立 GATT 連線');const server=await d.gatt.connect();$('stop').disabled=false;
+ if(mode===2){state('GATT 成功 · 中斷後改用一般模式讀取');return}
+ next('尋找 AE40');const svc=await server.getPrimaryService(uuid('ae40'));
+ next('尋找 AE41 / AE42');const out=await svc.getCharacteristic(uuid('ae41')),input=await svc.getCharacteristic(uuid('ae42'));
+ next('訂閱 AE42');tx=out;rx=input;rx.addEventListener('characteristicvaluechanged',receive);await rx.startNotifications();
+ next('查詢型號 0x11');const answer=await request(17);
+ next('驗證型號');identity=String.fromCharCode(...answer).split('\0')[0];
+ if(!identity.startsWith(nameBLE))throw Error('回覆格式不符，長度 '+answer.length);
+ state('已連線 · '+identity);$('read').disabled=false;
+ }catch(e){if(id===session){stop();state(step+' 失敗 · '+error(e))}}
+};
+function replaceOK(){return !edited||!edited.some((x,i)=>x!==original[i])||confirm('目前草稿會被取代，繼續？')}
+$('read').onclick=async()=>{
+ if(!replaceOK())return;
+ const id=session,bytes=[];$('read').disabled=true;$('progress').value=0;
+ try{
+ while(bytes.length<N){
+ const a=bytes.length,n=Math.min(128,N-a);
+ const part=await request(35,[4,a&255,a>>8,0,0,n,0,0]);
+ if(id!==session)return;
+ if(part.length!==n)throw Error('預期 '+n+' bytes，收到 '+part.length);
+ bytes.push(...part);$('progress').value=bytes.length;$('status').textContent='讀取 '+bytes.length+' / '+N;
+ }
+ if(bytes[0]>12||bytes[2]>16)throw Error('設定欄位超出已知範圍');
+ if(replaceOK())openData(bytes,identity);state('讀取完成 · '+identity);$('read').disabled=false;
+ }catch(e){if(id===session){stop();state('讀取失敗 @ '+bytes.length+' · '+error(e))}}
+};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('log').textContent);log('已複製')}catch{log('請長按紀錄複製')}};
+for(const [id,items] of Object.entries({bank:Array.from({length:8},(_,i)=>'Bank '+(i+1)),key:[...'ABCD'].map(x=>'踩釘 '+x),side:['訊息 A','訊息 B'],slot:Array.from({length:16},(_,i)=>'#'+(i+1))})){
+ items.forEach(x=>$(id).add(new Option(x)));$(id).onchange=render
+}
+function offset(){return 94+417*(4*$('bank').selectedIndex+$('key').selectedIndex)+80*$('side').selectedIndex+5*$('slot').selectedIndex}
+const inputs=['啟用','通道','類型','Data 1','Data 2'].map((title,i)=>{
+ const l=document.createElement('label'),f=document.createElement('input');l.textContent=title;f.type='number';f.min=0;f.max=[1,16,255,127,127][i];
+ f.onchange=()=>{if(f.value!==''&&f.validity.valid)edited[offset()+i]=Number(f.value);else alert('有效範圍 0–'+f.max);render()};
+ l.append(f);$('fields').append(l);return f
+});
+function render(){
+ inputs.forEach((f,i)=>f.value=edited[offset()+i]);
+ $('changes').textContent='差異 '+edited.reduce((n,x,i)=>n+(original[i]!==x),0)+' bytes · 未寫入踏板'
+}
+function openData(bytes,title){
+ original=bytes.slice();edited=bytes.slice();label=title;$('editor').hidden=false;$('source').textContent=title;
+ $('info').textContent='模式 '+bytes[0]+' · MIDI 通道原始值 '+bytes[2]+' · '+N+' bytes';render()
+}
+$('demo').onclick=()=>{if(replaceOK()){const b=Array(N).fill(0);b.splice(94,5,1,1,176,64,127);openData(b,'模擬資料 · 非實機')}}
+$('reset').onclick=()=>{if(replaceOK()){edited=original.slice();render()}};
+function download(kind,bytes){
+ const a=document.createElement('a');a.download='FootCtrlPlus-'+kind+'-'+Date.now()+'.json';
+ a.href=URL.createObjectURL(new Blob([JSON.stringify({format:'pedal-v1',kind,label,bytes})],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+}
+$('save').onclick=()=>download('snapshot',original);$('draft').onclick=()=>download('draft',edited);
+$('load').onchange=async e=>{
+ const file=e.target.files[0];e.target.value='';if(!file||!replaceOK())return;
+ try{if(file.size>500000)throw Error();const b=JSON.parse(await file.text());
+ if(b.format!=='pedal-v1'||!Array.isArray(b.bytes)||b.bytes.length!==N||!b.bytes.every(x=>Number.isInteger(x)&&x>=0&&x<=255))throw Error();
+ openData(b.bytes,'匯入 '+String(b.kind).slice(0,12)+' · '+String(b.label).slice(0,80))
+ }catch{alert('備份格式或長度錯誤')}}
+</script></html>
