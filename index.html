@@ -22,7 +22,7 @@ main{padding:16px 20px;display:grid;gap:15px}section{background:#202427;border:1
 [hidden],#connect:disabled,#stop:disabled{display:none!important}
 @media(max-width:760px){header,nav{padding:10px 12px}main{padding:12px;gap:12px}section{padding:12px}.meta{margin:0;width:100%}button,select,input:not([type=checkbox]){min-height:40px;font-size:16px}input[type=checkbox]{width:17px;height:17px}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.grid .wide{grid-column:1/-1}.line{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) 34px;align-items:end;gap:5px}.line label{display:grid;gap:2px;color:var(--muted)}.line input[type=number]{width:100%;padding:5px}.line small{display:none}.tiny{min-height:34px}#method{max-width:100%}.tools{gap:10px}pre{height:175px}.line button{padding:4px}}
 </style>
-<header><h1>Chocolate Plus <span>Web Config</span> <small>v0.5</small></h1>
+<header><h1>Chocolate Plus <span>Web Config</span> <small>v0.6</small></h1>
 <div class="tools"><span id="status" role="status">Not connected</span>
 <button id="connect" class="primary">Connect pedal</button><button id="stop" disabled>Disconnect</button>
 <button id="demo">Simulated pedal</button>
@@ -31,8 +31,10 @@ main{padding:16px 20px;display:grid;gap:15px}section{background:#202427;border:1
 <nav><button id="read" disabled>Read from pedal</button>
 <button id="writeDiff" disabled class="primary">Write changes</button><button id="writeAll" disabled>Write all</button>
 <label><input type="checkbox" id="auto" disabled>auto-send changes</label>
-<button id="reset">Revert</button><button id="importBtn">Import JSON</button><input type="file" hidden id="load" accept=".json">
-<button id="draft">Export JSON</button><button id="save">Original backup</button>
+<label><input id="keep" type="checkbox" checked>keep-alive</label>
+<label><input id="smallPackets" type="checkbox">20-byte BLE</label>
+<button id="reset">Revert</button><button id="importBtn">Import JSON / .fcp</button><input type="file" hidden id="load" accept=".json,.fcp">
+<button id="draft">Export JSON</button><button id="fcp">Export .fcp</button><button id="save">Original backup</button>
 <span class="meta"><span id="source"></span> · <span id="changes"></span></span></nav>
 <main>
 <div id="hint" class="meta" hidden></div><progress id="progress" value="0" max="23646" hidden></progress>
@@ -97,11 +99,31 @@ function request(cmd,p){
  const timer=setTimeout(()=>fail(Error('等候回覆逾時，收到 '+buffer.length+' bytes')),5000);
  function finish(fn,x){if(pending?.fail!==fail)return;clearTimeout(timer);pending=null;fn(x)}
  function fail(e){finish(reject,e)}
- pending={cmd,fail,done:x=>finish(resolve,x)};
+ pending={cmd:cmd===0x22?0:cmd,fail,done:x=>finish(resolve,x)};
  const key=tx.properties?.writeWithoutResponse&&tx.writeValueWithoutResponse?'writeValueWithoutResponse':tx.writeValueWithResponse&&tx.properties?.write?'writeValueWithResponse':'writeValue';
- try{Promise.resolve(tx[key](frame(cmd,p))).catch(fail)}catch(e){fail(e)}
+ const packet=frame(cmd,p),link=tx;
+ async function send(){
+   const size=$('smallPackets').checked?20:packet.length;
+   if(size>=packet.length)return link[key](packet);
+   for(let i=0;i<packet.length;i+=size){
+     if(link!==tx||pending?.fail!==fail)return;
+     await link[key](packet.slice(i,i+size));
+   }
+ }
+ send().catch(fail)
  })
 }
+let keepTimer;
+function heartbeat(){
+ clearInterval(keepTimer);
+ if(!$('keep').checked)return;
+ keepTimer=setInterval(async()=>{
+   if(!tx||busy||pending||!$('keep').checked||$('read').disabled)return;
+   const id=session;
+   try{await request(0x11)}catch(e){if(id===session)log('keep-alive · '+error(e))}
+ },10000);
+}
+$('keep').onchange=heartbeat;
 let liveSession=-1, busy=false, autoTimer, backup, backupName;
 function live(){return liveSession===session && !!tx && !!rx}
 function cancelAuto(){
@@ -115,7 +137,7 @@ function controls(){
  $('read').disabled=busy||!tx||!live()&&!identity;
  $('reset').disabled=busy||!changed;
  $('demo').disabled=$('importBtn').disabled=$('load').disabled=busy;
- $('settings').inert=busy;
+ $('settings').inert=busy;$('smallPackets').disabled=busy;
  $('changes').textContent=(changed?edited.reduce((n,x,i)=>n+Number(x!==original[i]),0)+' bytes changed':'No changes')+
    (busy?' · 傳輸中':live()?($('auto').checked?' · 自動寫入':' · 手動寫入'):' · 僅編輯草稿');
 }
@@ -151,7 +173,8 @@ function progress(phase,i,total){
 }
 async function writeSettings(all,automatic=false){
  clearTimeout(autoTimer);
- if(busy||!live()||pending||(automatic&&!$('auto').checked))return;
+ if(busy||!live()||(automatic&&!$('auto').checked))return;
+ if(pending){if(automatic)autoTimer=setTimeout(()=>writeSettings(false,true),300);else log('請稍候，keep-alive 進行中');return}
  const id=session,before=original.slice(),target=edited.slice();
  const ranges=splitRanges(before,target,all);
  if(!ranges.length)return;
@@ -172,7 +195,8 @@ async function writeSettings(all,automatic=false){
      sent+=n;
      const ack=await request(0x22,header.concat(target.slice(a,a+n)));
      checkSession(id);
-     if(!verified)log('0x22 ACK · '+ack.length+' bytes');
+     if(ack.length!==1||ack[0]!==0)throw Error('踏板拒絕寫入 @ '+a+' · ACK '+hexBytes(ack));
+     if(!verified)log('0x00 ACK · result 0');
      await verifyRange(id,a,n,target,'寫入後核對');
      verified+=n;
    }
@@ -202,7 +226,7 @@ $('auto').onchange=()=>{
  controls();schedule()
 };
 function stop(){
- const interrupted=busy;
+ clearInterval(keepTimer);const interrupted=busy;
  cancelAuto();busy=false;liveSession=-1;identity='';
  session++;pending?.fail(Error('已中斷'));buffer=[];
  rx?.removeEventListener('characteristicvaluechanged',receive);
@@ -220,7 +244,7 @@ $('connect').onclick=async()=>{
  if(!navigator.bluetooth)throw Error('請使用支援 Web Bluetooth 的瀏覽器與 HTTPS');
  const opts=mode===1?{acceptAllDevices:true}:{filters:[{name:nameBLE}]};
  if(mode>=2)opts.optionalServices=[mode===2?0xae40:uuid('ae40')];
- log('v0.5 '+JSON.stringify(opts));
+ log('v0.6 '+JSON.stringify(opts));
  next(step);const d=await navigator.bluetooth.requestDevice(opts);
  if(d.name!==nameBLE)throw Error('請選 FootCtrlPlus');
  device=d;d.addEventListener('gattserverdisconnected',()=>{if(session===id)stop()},{once:true});
@@ -244,7 +268,7 @@ $('connect').onclick=async()=>{
  next('查詢型號 0x11');const answer=await request(17);
  next('驗證型號');identity=String.fromCharCode(...answer).split('\0')[0];
  if(!identity.startsWith(nameBLE))throw Error('回覆格式不符，長度 '+answer.length);
- $('hint').textContent='可讀取設定，操作期間請維持前景。';state('已連線 · '+identity);$('read').disabled=false;
+ $('hint').textContent='可讀取設定，操作期間請維持前景。';state('已連線 · '+identity);$('read').disabled=false;heartbeat();
  }catch(e){if(id===session){
    stop();state(step+' 失敗 · '+error(e));
    $('hint').textContent=step==='選擇裝置'
@@ -254,6 +278,7 @@ $('connect').onclick=async()=>{
 };
 function replaceOK(){return !edited||!edited.some((x,i)=>x!==original[i])||confirm('目前草稿會被取代，繼續？')}
 $('read').onclick=async()=>{
+ if(pending){log('請稍候，keep-alive 進行中');return}
  if(busy||!tx||!identity||!replaceOK())return;
  cancelAuto();busy=true;liveSession=-1;controls();
  let headerSize;
@@ -289,7 +314,7 @@ for(const [id,items] of Object.entries({bank:Array.from({length:8},(_,i)=>'Bank 
 }
 function offset(){return 94+417*(4*$('bank').selectedIndex+$('key').selectedIndex)+80*$('side').selectedIndex+5*$('slot').selectedIndex}
 const inputs=['Enabled','Channel','Type','Data 1','Data 2'].map((title,i)=>{
- const l=document.createElement('label'),f=document.createElement('input');l.textContent=title;f.type='number';f.min=0;f.max=[1,16,255,127,127][i];
+ const l=document.createElement('label'),f=document.createElement('input');l.textContent=title;f.type='number';f.min=0;f.max=[1,15,4,127,127][i];
  f.onchange=()=>{if(f.value!==''&&f.validity.valid)edited[offset()+i]=Number(f.value);else alert('有效範圍 0–'+f.max);render()};
  l.append(f);$('fields').append(l);return f
 });
@@ -308,13 +333,20 @@ function download(kind,bytes,sourceLabel=label){
  const a=document.createElement('a');a.download='FootCtrlPlus-'+kind+'-'+Date.now()+'.json';
  a.href=URL.createObjectURL(new Blob([JSON.stringify({format:'pedal-v1',kind,label:sourceLabel,bytes})],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
 }
+$('fcp').onclick=()=>{
+ const a=document.createElement('a');
+ a.download=(live()?'FootCtrlPlus-':'Offline-')+Date.now()+'.fcp';
+ a.href=URL.createObjectURL(new Blob([Uint8Array.from(edited)],{type:'application/octet-stream'}));
+ a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+};
 $('save').onclick=()=>download('snapshot',backup||original,backup?backupName:label);$('draft').onclick=()=>download('draft',edited);
 $('load').onchange=async e=>{
  cancelAuto();const file=e.target.files[0];e.target.value='';if(!file||!replaceOK())return;
- try{if(file.size>500000)throw Error();const b=JSON.parse(await file.text());
+ try{if(file.size>500000)throw Error();const raw=file.name.toLowerCase().endsWith('.fcp');
+ const b=raw?{format:'pedal-v1',kind:'FCP',label:'未驗證來源',bytes:Array.from(new Uint8Array(await file.arrayBuffer()))}:JSON.parse(await file.text());
  if(b.format!=='pedal-v1'||!Array.isArray(b.bytes)||b.bytes.length!==N||b.bytes[0]>12||b.bytes[2]>16||!b.bytes.every(x=>Number.isInteger(x)&&x>=0&&x<=255))throw Error();
  if(busy)return;
- if(live()&&b.label===identity&&confirm('匯入同型號及版本的設定為待寫入草稿？自動寫入會關閉。')){
+ if(live()&&(raw||b.label===identity)&&confirm((raw?'FCP 無型號資訊，請確認來源是相容的 Chocolate Plus。':'')+'匯入為待寫入草稿？自動寫入會關閉。')){
    cancelAuto();edited=b.bytes.slice();render();log('已匯入草稿，尚未寫入');return;
  }
  openData(b.bytes,'匯入 '+String(b.kind).slice(0,12)+' · '+String(b.label).slice(0,80))
@@ -323,7 +355,7 @@ const modes=['Program change A','Program change B','Custom control','Advanced cu
 const descriptions=['A–D send PC, E/F switch groups. 128 sounds total.','Program change B · A–D send program changes.','Set a CC number and switching behavior for A–D.','Edit 8 banks of 4 switches. Each switch has two sets of 16 MIDI messages.'];
 modes.forEach((m,i)=>$('mode').add(new Option(i+': '+m)));
 for(let i=0;i<=16;i++)$('channel').add(new Option(i<16?String(i+1):'16 (raw)'));
-for(let i=1;i<=256;i++)$('count').add(new Option(String(i)));
+
 $('all').onchange=()=>{$('method').selectedIndex=$('all').checked?1:0};
 $('method').onchange=()=>{$('all').checked=$('method').selectedIndex===1};
 $('clear').onclick=()=>{$('log').textContent=''};
@@ -354,7 +386,11 @@ function displaySettings(){
  for(const [id,at] of Object.entries(flags))$(id).checked=!!edited[at];
  $('description').textContent=descriptions[mode]||'此模式可調整一般設定，專屬按鍵配置保留原值。';
  $('countBox').hidden=countOffset()==null;
- if(countOffset()!=null)$('count').selectedIndex=edited[countOffset()];
+ if(countOffset()!=null){
+   $('count').textContent='';
+   for(let i=0;i<(mode===3?8:32);i++)$('count').add(new Option(String(mode===3?i+1:4*i+3)));
+   $('count').selectedIndex=edited[countOffset()];
+ }
  $('editor').hidden=mode!==3;$('custom').hidden=mode!==2;
  $('switches').textContent='';
  if(mode===2)for(let i=0;i<4;i++){
@@ -380,10 +416,10 @@ function displaySettings(){
 }
 function preview(){
  const b=Array(N).fill(0);
- b.splice(13,5,1,0,6,127,0);b[23637]=126;b[23643]=b[23644]=1;
+ b.splice(13,5,1,0,6,127,0);b[23637]=31;b[23643]=b[23644]=1;
  b.splice(94,5,1,0,1,64,127);openData(b,'模擬資料');
 }
 $('demo').onclick=()=>{if(replaceOK())preview()};
 preview();
-log('v0.5 · 模擬資料。連接後按 Read from pedal 載入實機設定。');
+log('v0.6 · 模擬資料。連接後按 Read from pedal 載入實機設定。');
 </script></html>
