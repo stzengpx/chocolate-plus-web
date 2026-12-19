@@ -4,7 +4,7 @@
 <style>
 *{box-sizing:border-box}body{background:#10171e;color:#f4f6fa;font:16px/1.6 system-ui;margin:0 auto;padding:28px 16px;max-width:720px}small,b{color:#69e1c4;letter-spacing:1px}h1,h2,p{margin:5px 0 13px}h1{font-size:30px}h2{font-size:19px}section{background:#19252f;padding:17px;border:1px solid #31414e;border-radius:18px;margin:15px 0}p,label{color:#bfd0df;font-size:14px}button,select,input{background:#263947;color:white;border:1px solid #425666;font:inherit;border-radius:11px;padding:10px;margin:4px 0;max-width:100%}button{cursor:pointer}button:disabled{opacity:.42}button.main{background:#71e5c9;color:#0a2624;font-weight:bold}pre{font:13px/1.65 monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:230px;overflow:auto;color:#a7dfed}progress{width:100%;accent-color:#71e5c9}a{color:#71e5c9}summary{cursor:pointer}.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:auto}label input{display:block;width:100%}#status{overflow-wrap:anywhere}
 </style>
-<small>踏板工作室　/　BLE · 0.2</small><h1>Chocolate Plus</h1>
+<small>踏板工作室　/　BLE · 0.3</small><h1>Chocolate Plus</h1>
 <p>僅讀取踏板。草稿與備份都保留在你的裝置上。</p>
 <section><b id="status" role="status">尚未連線</b>
 <p>先在其他分頁按 Disconnect，關閉 MIDI Suite。請透過 HTTPS 在 Bluefy 開啟。</p>
@@ -79,7 +79,7 @@ $('connect').onclick=async()=>{
  if(!navigator.bluetooth)throw Error('請使用支援 Web Bluetooth 的瀏覽器與 HTTPS');
  const opts=mode===1?{acceptAllDevices:true}:{filters:[{name:nameBLE}]};
  if(mode>=2)opts.optionalServices=[mode===2?0xae40:uuid('ae40')];
- log('v0.2 '+JSON.stringify(opts));
+ log('v0.3 '+JSON.stringify(opts));
  next(step);const d=await navigator.bluetooth.requestDevice(opts);
  if(d.name!==nameBLE)throw Error('請選 FootCtrlPlus');
  device=d;d.addEventListener('gattserverdisconnected',()=>{if(session===id)stop()},{once:true});
@@ -114,18 +114,31 @@ $('connect').onclick=async()=>{
 function replaceOK(){return !edited||!edited.some((x,i)=>x!==original[i])||confirm('目前草稿會被取代，繼續？')}
 $('read').onclick=async()=>{
  if(!replaceOK())return;
+ let headerSize;
  const id=session,bytes=[];$('read').disabled=true;$('progress').value=0;
  try{
  while(bytes.length<N){
  const a=bytes.length,n=Math.min(128,N-a);
- const part=await request(35,[4,a&255,a>>8,0,0,n,0,0]);
+ const query=[4,a&255,(a>>8)&255,0,0,n,0,0];
+ const reply=await request(0x23,query);
  if(id!==session)return;
- if(part.length!==n)throw Error('預期 '+n+' bytes，收到 '+part.length);
+ const extra=reply.length-n;
+ if(extra!==0 && extra!==query.length)
+   throw Error('預期 '+n+' 或 '+(n+8)+' bytes，收到 '+reply.length);
+ if(extra && !query.every((byte,i)=>reply[i]===byte)){
+   const hex=b=>b.map(x=>x.toString(16).padStart(2,'0')).join(' ');
+   throw Error('標頭不符，預期 '+hex(query)+'，收到 '+hex(reply.slice(0,8)));
+ }
+ if(headerSize===undefined){
+   headerSize=extra;
+   log('讀取格式 · 標頭 '+extra+' bytes，資料 '+n+' bytes');
+ }else if(headerSize!==extra)throw Error('回覆格式在讀取途中改變');
+ const part=reply.slice(extra);
  bytes.push(...part);$('progress').value=bytes.length;$('status').textContent='讀取 '+bytes.length+' / '+N;
  }
  if(bytes[0]>12||bytes[2]>16)throw Error('設定欄位超出已知範圍');
  if(replaceOK())openData(bytes,identity);state('讀取完成 · '+identity);$('read').disabled=false;
- }catch(e){if(id===session){stop();state('讀取失敗 @ '+bytes.length+' · '+error(e))}}
+ }catch(e){if(id===session){stop();$('hint').textContent='未儲存不完整的讀取結果。請複製下方紀錄。';state('讀取失敗 @ '+bytes.length+' · '+error(e))}}
 };
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('log').textContent);log('已複製')}catch{log('請長按紀錄複製')}};
 for(const [id,items] of Object.entries({bank:Array.from({length:8},(_,i)=>'Bank '+(i+1)),key:[...'ABCD'].map(x=>'踩釘 '+x),side:['訊息 A','訊息 B'],slot:Array.from({length:16},(_,i)=>'#'+(i+1))})){
