@@ -56,7 +56,7 @@ assert($('read').disabled);
 assert(original.every((x,i)=>x===(i+7)%256));
 window.corrupt=false;
 const memory=Array(N).fill(0);
-let writes=0,ignore=false;
+let writes=0,ignore=false,rejectWrite=false;
 ch.writeValue=async p=>{
  if(p[2]===17)return dispatch(p);
  assert.equal(p[6],4);
@@ -66,9 +66,9 @@ ch.writeValue=async p=>{
    assert.equal(p.length,15+n);
    assert.equal(p[p.length-1],sum(p.slice(6,-1)));
    writes+=n;
-   if(!ignore)memory.splice(addr,n,...p.slice(14,-1));
+   if(!ignore&&!rejectWrite)memory.splice(addr,n,...p.slice(14,-1));
  }else assert.equal(p[2],35);
- const reply=frame(p[2],p[2]===35?header.concat(memory.slice(addr,addr+n)):header);
+ const reply=p[2]===35?frame(35,header.concat(memory.slice(addr,addr+n))):Uint8Array.of(0,89,0,1,0,0,rejectWrite?1:0,rejectWrite?254:255);
  ch.value=new DataView(reply.buffer);ch.dispatchEvent(new Event('characteristicvaluechanged'));
 };
 await $('connect').onclick();
@@ -92,5 +92,9 @@ ignore=true;edited[2]=7;dirty();await $('writeDiff').onclick();
 assert(!live());assert.equal(original[2],5);assert.match($('status').textContent,/寫入失敗/);
 await $('connect').onclick();await $('read').onclick();
 preview();await $('writeAll').onclick();assert.equal(writes,N+4);
+await $('read').onclick();
+rejectWrite=true;edited[2]=1;dirty();await $('writeDiff').onclick();
+assert.match($('status').textContent,/踏板拒絕寫入/);
+assert(!live());
 console.log('PASS: read, diff, full, auto, conflict, mismatch, demo lock');
 })()`)
