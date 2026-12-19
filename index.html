@@ -4,11 +4,12 @@
 <style>
 *{box-sizing:border-box}body{background:#10171e;color:#f4f6fa;font:16px/1.6 system-ui;margin:0 auto;padding:28px 16px;max-width:720px}small,b{color:#69e1c4;letter-spacing:1px}h1,h2,p{margin:5px 0 13px}h1{font-size:30px}h2{font-size:19px}section{background:#19252f;padding:17px;border:1px solid #31414e;border-radius:18px;margin:15px 0}p,label{color:#bfd0df;font-size:14px}button,select,input{background:#263947;color:white;border:1px solid #425666;font:inherit;border-radius:11px;padding:10px;margin:4px 0;max-width:100%}button{cursor:pointer}button:disabled{opacity:.42}button.main{background:#71e5c9;color:#0a2624;font-weight:bold}pre{font:13px/1.65 monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:230px;overflow:auto;color:#a7dfed}progress{width:100%;accent-color:#71e5c9}a{color:#71e5c9}summary{cursor:pointer}.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:auto}label input{display:block;width:100%}#status{overflow-wrap:anywhere}
 </style>
-<small>踏板工作室　/　BLE · 0.1</small><h1>Chocolate Plus</h1>
+<small>踏板工作室　/　BLE · 0.2</small><h1>Chocolate Plus</h1>
 <p>僅讀取踏板。草稿與備份都保留在你的裝置上。</p>
 <section><b id="status" role="status">尚未連線</b>
 <p>先在其他分頁按 Disconnect，關閉 MIDI Suite。請透過 HTTPS 在 Bluefy 開啟。</p>
-<select id="method" aria-label="搜尋方式"><option>依名稱搜尋 · FootCtrlPlus</option><option>列出全部 BLE 裝置</option><option>相容測試 · 僅連線，不讀取</option></select>
+<select id="method" aria-label="搜尋方式"><option>Bluefy · 依名稱搜尋</option><option>Bluefy · 全部裝置</option><option>授權 AE40 · 短碼</option><option>標準模式 · 完整 UUID</option></select>
+<p id="hint">請選 FootCtrlPlus。清單空白時改用「Bluefy · 全部裝置」。</p>
 <div class="row"><button class="main" id="connect">連接踏板</button><button id="stop" disabled>中斷</button></div>
 <button id="read" disabled>讀取完整設定</button>
 <progress value="0" max="23646" id="progress"></progress>
@@ -71,25 +72,44 @@ $('stop').onclick=stop;
 $('connect').onclick=async()=>{
  const id=++session,mode=$('method').selectedIndex;
  $('connect').disabled=$('method').disabled=true;
+ $('hint').textContent='請在清單中選 FootCtrlPlus。';
  let step='選擇裝置';
  function next(s){if(id!==session)throw Error('取消');state(step=s)}
  try{
  if(!navigator.bluetooth)throw Error('請使用支援 Web Bluetooth 的瀏覽器與 HTTPS');
  const opts=mode===1?{acceptAllDevices:true}:{filters:[{name:nameBLE}]};
- if(mode!==2)opts.optionalServices=[uuid('ae40')];
+ if(mode>=2)opts.optionalServices=[mode===2?0xae40:uuid('ae40')];
+ log('v0.2 '+JSON.stringify(opts));
  next(step);const d=await navigator.bluetooth.requestDevice(opts);
  if(d.name!==nameBLE)throw Error('請選 FootCtrlPlus');
  device=d;d.addEventListener('gattserverdisconnected',()=>{if(session===id)stop()},{once:true});
  next('建立 GATT 連線');const server=await d.gatt.connect();$('stop').disabled=false;
- if(mode===2){state('GATT 成功 · 中斷後改用一般模式讀取');return}
- next('尋找 AE40');const svc=await server.getPrimaryService(uuid('ae40'));
- next('尋找 AE41 / AE42');const out=await svc.getCharacteristic(uuid('ae41')),input=await svc.getCharacteristic(uuid('ae42'));
+ log('FootCtrlPlus · GATT 已連線');
+ next('尋找 AE40');
+ async function lookup(parent,method,key){
+   const full=uuid(key),short=parseInt(key,16);
+   const variants=mode===3?[full,short]:[short,full];
+   try{return await parent[method](variants[0])}
+   catch(e){
+     if(session!==id)throw e;
+     log(key+' '+error(e)+'，改用另一種 UUID 格式');
+     return parent[method](variants[1]);
+   }
+ }
+ const svc=await lookup(server,'getPrimaryService','ae40');
+ next('尋找 AE41');const out=await lookup(svc,'getCharacteristic','ae41');
+ next('尋找 AE42');const input=await lookup(svc,'getCharacteristic','ae42');
  next('訂閱 AE42');tx=out;rx=input;rx.addEventListener('characteristicvaluechanged',receive);await rx.startNotifications();
  next('查詢型號 0x11');const answer=await request(17);
  next('驗證型號');identity=String.fromCharCode(...answer).split('\0')[0];
  if(!identity.startsWith(nameBLE))throw Error('回覆格式不符，長度 '+answer.length);
- state('已連線 · '+identity);$('read').disabled=false;
- }catch(e){if(id===session){stop();state(step+' 失敗 · '+error(e))}}
+ $('hint').textContent='可讀取設定，操作期間請維持前景。';state('已連線 · '+identity);$('read').disabled=false;
+ }catch(e){if(id===session){
+   stop();state(step+' 失敗 · '+error(e));
+   $('hint').textContent=step==='選擇裝置'
+     ?(mode===1?'請關閉其他藍牙測試分頁，重開踏板並確認藍牙燈閃爍。':'請切換「Bluefy · 全部裝置」後重試。')
+     :step.startsWith('尋找')&&mode<3?'已連上踏板。請切換「'+(mode===2?'標準模式 · 完整 UUID':'授權 AE40 · 短碼')+'」重新連接。':'請複製下方連線紀錄以供診斷。';
+ }}
 };
 function replaceOK(){return !edited||!edited.some((x,i)=>x!==original[i])||confirm('目前草稿會被取代，繼續？')}
 $('read').onclick=async()=>{
